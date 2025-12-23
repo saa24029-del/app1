@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>弓道ライフ - Kyudo Timing Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sawarabi+Mincho&family=Zen+Maru+Gothic:wght@400;700&display=swap');
+
+        :root {
+            --color-bg: #f8f1e7;
+            --color-primary: #5c4033;
+            --color-secondary: #eaddca;
+            --color-accent: #8b4513;
+            --color-dark: #2c1e16;
+            --azuchi-bg: linear-gradient(180deg, #d2b48c 0%, #a0522d 100%);
+        }
+
+        body {
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background-color: var(--color-bg);
+            background-image: url('https://www.transparenttextures.com/patterns/natural-paper.png');
+            color: var(--color-dark);
+            margin: 0;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        .mincho { font-family: 'Sawarabi Mincho', serif; }
+
+        .wood-panel {
+            background-color: var(--color-secondary);
+            border: 3px solid var(--color-primary);
+            border-radius: 4px;
+            box-shadow: 2px 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .azuchi {
+            background: var(--azuchi-bg);
+            border-radius: 50% 50% 0 0 / 20% 20% 0 0;
+            position: relative;
+            box-shadow: inset 0 -10px 20px rgba(0,0,0,0.2);
+            transition: background 0.5s ease;
+        }
+
+        .btn-shoot {
+            background: linear-gradient(145deg, #432818, #1a0f0a);
+            color: #f8f1e7;
+            border: 1px solid #d4a373;
+            box-shadow: 0 4px 0 #000;
+            transition: all 0.05s;
+        }
+        
+        .btn-shoot:active {
+            box-shadow: 0 0px 0 #000;
+            transform: translateY(4px);
+        }
+
+        .gage-container {
+            width: 300px;
+            height: 12px;
+            background: rgba(0,0,0,0.1);
+            border-radius: 6px;
+            position: relative;
+            overflow: visible;
+            border: 1px solid var(--color-primary);
+        }
+
+        .gage-target {
+            position: absolute;
+            height: 24px;
+            top: -6px;
+            background: rgba(255, 0, 0, 0.3);
+            border-left: 2px solid #ff0000;
+            border-right: 2px solid #ff0000;
+            width: 40px;
+        }
+
+        .gage-pointer {
+            position: absolute;
+            height: 30px;
+            width: 2px;
+            background: var(--color-primary);
+            top: -9px;
+            box-shadow: 0 0 5px rgba(0,0,0,0.3);
+            will-change: left;
+        }
+
+        .hidden { display: none !important; }
+
+        @keyframes arrow-fly-real {
+            0% { transform: translate(-50%, 200px) scale(3); opacity: 0; }
+            10% { opacity: 1; }
+            100% { transform: translate(-50%, 0px) scale(0.5); opacity: 1; }
+        }
+        .arrow-real {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            z-index: 50;
+            pointer-events: none;
+        }
+        .arrow-animating {
+            animation: arrow-fly-real 0.25s cubic-bezier(0.1, 0.5, 0.5, 1) forwards;
+        }
+
+        @keyframes target-impact {
+            0% { transform: scale(1); }
+            50% { transform: scale(0.92); }
+            100% { transform: scale(1); }
+        }
+        .target-impact-anim {
+            animation: target-impact 0.15s ease-out;
+        }
+
+        .hit-particle {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: #fff;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 60;
+        }
+
+        .floating-text {
+            position: absolute;
+            animation: float-up 1.2s forwards;
+            pointer-events: none;
+            font-weight: bold;
+            color: #8b4513;
+            z-index: 100;
+            white-space: nowrap;
+        }
+        @keyframes float-up {
+            0% { transform: translate(-50%, 0); opacity: 0; }
+            20% { opacity: 1; }
+            100% { transform: translate(-50%, -80px); opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="app" class="h-screen w-screen flex flex-col p-4 max-w-2xl mx-auto overflow-hidden">
+    <!-- ステータスバー -->
+    <div class="flex-none flex justify-between items-center mb-4 wood-panel p-3 border-b-4 border-amber-900 bg-orange-50">
+        <div class="flex flex-col">
+            <span class="text-[10px] uppercase tracking-widest opacity-60" id="title-label">Session / 皆中</span>
+            <span class="text-lg font-bold mincho" id="hit-info">0 / 0 (0)</span>
+        </div>
+        <div class="text-center">
+            <span class="text-[10px] uppercase tracking-widest opacity-60">Accuracy</span>
+            <span class="text-lg font-bold" id="hit-rate">0.0%</span>
+        </div>
+        <div class="text-right">
+            <span class="text-[10px] uppercase tracking-widest opacity-60">Points</span>
+            <span class="text-lg font-bold text-amber-900" id="total-points">100</span>
+        </div>
+    </div>
+
+    <!-- メイン画面 -->
+    <div id="main-canvas" class="flex-grow relative overflow-hidden wood-panel bg-[#fefae0] mb-4 flex flex-col">
+        <div id="view-game" class="flex-grow flex flex-col relative">
+            <div class="h-2/3 azuchi mt-10 mx-4 flex items-center justify-center relative overflow-hidden" id="azuchi-element">
+                <div id="target-graphics" class="relative z-10 transition-transform duration-300 scale-75 md:scale-100">
+                    <svg width="180" height="180" viewBox="0 0 100 100">
+                        <circle cx="50" cy="50" r="48" fill="#fff" stroke="#333" stroke-width="0.5"/>
+                        <circle cx="50" cy="50" r="40" fill="none" stroke="#333" stroke-width="8"/>
+                        <circle cx="50" cy="50" r="24" fill="none" stroke="#333" stroke-width="8"/>
+                        <circle cx="50" cy="50" r="8" fill="none" stroke="#333" stroke-width="8"/>
+                    </svg>
+                    <div id="stuck-arrows-layer" class="absolute inset-0 pointer-events-none"></div>
+                </div>
+                <div id="flying-arrow-layer" class="absolute inset-0 pointer-events-none z-50"></div>
+                <div id="effect-layer" class="absolute inset-0 pointer-events-none"></div>
+            </div>
+
+            <div class="h-1/3 flex flex-col items-center justify-center gap-4 bg-orange-50 bg-opacity-30 p-4">
+                <div class="gage-container">
+                    <div id="target-spot" class="gage-target" style="left: 130px; width: 40px;"></div>
+                    <div id="pointer" class="gage-pointer"></div>
+                </div>
+                <div class="relative w-full flex justify-center items-center">
+                    <button id="shoot-btn" class="btn-shoot z-20 px-12 py-3 rounded-full text-xl font-bold tracking-widest mincho">離 れ</button>
+                </div>
+                <div id="result-message" class="text-sm font-bold mincho h-4 tracking-tighter opacity-80"></div>
+            </div>
+        </div>
+
+        <!-- 休憩・鍛錬エリア -->
+        <div id="view-rest" class="hidden flex-grow flex flex-col p-6 overflow-y-auto">
+            <h2 class="mincho text-2xl mb-4 text-center border-b border-amber-800 pb-2">静寂の刻・鍛錬</h2>
+            <div class="grid grid-cols-1 gap-6">
+                <div class="bg-white bg-opacity-60 p-4 rounded border border-amber-200">
+                    <h3 class="font-bold mb-2 flex items-center">💪 鍛錬（精神力）</h3>
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm">現在の精神力: <span id="strength-lv" class="font-bold">1</span></span>
+                        <button onclick="trainBody()" id="train-btn" class="bg-white border-2 border-amber-800 px-4 py-1 rounded text-xs font-bold">鍛錬 (30pt)</button>
+                    </div>
+                </div>
+                <div class="text-center mt-4">
+                    <button onclick="switchView('game')" class="btn-shoot px-8 py-2 rounded text-sm">道場へ戻る</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ナビゲーション -->
+    <div class="flex-none flex justify-around items-center wood-panel p-2 bg-stone-800 border-t-2 border-stone-600">
+        <button onclick="switchView('game')" class="text-white text-xs px-4 py-2 opacity-80 hover:opacity-100 flex flex-col items-center">
+            <span>🏹</span><span>道場</span>
+        </button>
+        <button onclick="switchView('rest')" class="text-white text-xs px-4 py-2 opacity-80 hover:opacity-100 flex flex-col items-center">
+            <span>🍵</span><span>休憩</span>
+        </button>
+    </div>
+</div>
+
+<script>
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    let ambientStarted = false;
+
+    function initAudio() { 
+        if (!audioCtx) {
+            audioCtx = new AudioContext();
+            startAmbientSounds();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function createNoiseBuffer(type = 'white') {
+        const bufferSize = audioCtx.sampleRate * 2;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let lastOut = 0;
+        for (let i = 0; i < bufferSize; i++) {
+            if (type === 'brown') {
+                const white = Math.random() * 2 - 1;
+                data[i] = (lastOut + (0.02 * white)) / 1.02;
+                lastOut = data[i];
+                data[i] *= 3.5;
+            } else {
+                data[i] = Math.random() * 2 - 1;
+            }
+        }
+        return buffer;
+    }
+
+    function startAmbientSounds() {
+        if (ambientStarted) return;
+        ambientStarted = true;
+
+        // 風 (非常に控えめ)
+        const windBuffer = createNoiseBuffer('brown');
+        const windSource = audioCtx.createBufferSource();
+        windSource.buffer = windBuffer;
+        windSource.loop = true;
+        const windFilter = audioCtx.createBiquadFilter();
+        windFilter.type = 'lowpass';
+        windFilter.frequency.value = 350;
+        const windGain = audioCtx.createGain();
+        windGain.gain.value = 0.03;
+        windSource.connect(windFilter);
+        windFilter.connect(windGain);
+        windGain.connect(audioCtx.destination);
+        windSource.start();
+
+        // 鳥
+        function chirp() {
+            if (state.currentView !== 'game') {
+                setTimeout(chirp, 5000);
+                return;
+            }
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = 'sine';
+            const baseFreq = 3500 + Math.random() * 1500;
+            osc.frequency.setValueAtTime(baseFreq, now);
+            osc.frequency.exponentialRampToValueAtTime(baseFreq + 800, now + 0.1);
+            g.gain.setValueAtTime(0, now);
+            g.gain.linearRampToValueAtTime(0.01, now + 0.05);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+            osc.connect(g);
+            g.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.25);
+            setTimeout(chirp, 8000 + Math.random() * 12000);
+        }
+        chirp();
+    }
+
+    /**
+     * 動画の「カァン！」を完全再現した弦音
+     */
+    function playTsurune() {
+        initAudio();
+        const now = audioCtx.currentTime;
+
+        // 1. 鋭い金属的アタック (2.8kHz〜3.2kHz帯の極短パルス)
+        const attackOsc = audioCtx.createOscillator();
+        const attackGain = audioCtx.createGain();
+        attackOsc.type = 'sine';
+        attackOsc.frequency.setValueAtTime(3100, now); // 動画の金属的ピーク
+        
+        attackGain.gain.setValueAtTime(0, now);
+        attackGain.gain.linearRampToValueAtTime(0.6, now + 0.002); // 瞬時に立ち上げ
+        attackGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08); // すぐに消える
+
+        attackOsc.connect(attackGain);
+        attackGain.connect(audioCtx.destination);
+        attackOsc.start(now);
+        attackOsc.stop(now + 0.1);
+
+        // 2. 張力の余韻 (カァン...という響き)
+        const bodyOsc = audioCtx.createOscillator();
+        const bodyGain = audioCtx.createGain();
+        bodyOsc.type = 'sine';
+        bodyOsc.frequency.setValueAtTime(2850, now);
+        
+        bodyGain.gain.setValueAtTime(0.2, now);
+        bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+
+        bodyOsc.connect(bodyGain);
+        bodyGain.connect(audioCtx.destination);
+        bodyOsc.start(now);
+        bodyOsc.stop(now + 0.2);
+
+        // 3. 高域バースト (空気を切る音)
+        const burstSource = audioCtx.createBufferSource();
+        burstSource.buffer = createNoiseBuffer('white');
+        const burstFilter = audioCtx.createBiquadFilter();
+        const burstGain = audioCtx.createGain();
+
+        burstFilter.type = 'highpass';
+        burstFilter.frequency.value = 6000;
+        burstGain.gain.setValueAtTime(0.15, now);
+        burstGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+
+        burstSource.connect(burstFilter);
+        burstFilter.connect(burstGain);
+        burstGain.connect(audioCtx.destination);
+        burstSource.start(now);
+    }
+
+    function playHitSound() {
+        initAudio();
+        const now = audioCtx.currentTime;
+        // 的への衝撃音
+        const brownBuffer = createNoiseBuffer('brown');
+        const hitSource = audioCtx.createBufferSource();
+        hitSource.buffer = brownBuffer;
+        const hitFilter = audioCtx.createBiquadFilter();
+        const hitGain = audioCtx.createGain();
+        hitFilter.type = 'lowpass';
+        hitFilter.frequency.setValueAtTime(100, now);
+        hitGain.gain.setValueAtTime(1.5, now);
+        hitGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+        hitSource.connect(hitFilter);
+        hitFilter.connect(hitGain);
+        hitGain.connect(audioCtx.destination);
+        hitSource.start(now);
+    }
+
+    const state = {
+        points: 100, shots: 0, hits: 0, 
+        kaichuCombo: 0,
+        isGageMoving: true, pointerPos: 0, pointerDir: 1, 
+        fixedSpeed: 250, 
+        lastFrameTime: 0,
+        strengthLv: 1,
+        currentView: 'game',
+        baseTargetWidth: 40,
+        currentTargetWidth: 40
+    };
+
+    function updateUI() {
+        document.getElementById('total-points').innerText = state.points;
+        document.getElementById('hit-info').innerText = `${state.hits} / ${state.shots} (${state.kaichuCombo})`;
+        document.getElementById('strength-lv').innerText = state.strengthLv;
+        const rate = state.shots === 0 ? 0 : (state.hits / state.shots * 100).toFixed(1);
+        document.getElementById('hit-rate').innerText = `${rate}%`;
+        calculateTargetWidth();
+    }
+
+    function calculateTargetWidth() {
+        const levelBonus = (state.strengthLv - 1) * 3;
+        const comboPenalty = state.kaichuCombo * 4;
+        state.currentTargetWidth = Math.max(10, state.baseTargetWidth + levelBonus - comboPenalty);
+        const targetSpot = document.getElementById('target-spot');
+        targetSpot.style.width = state.currentTargetWidth + 'px';
+    }
+
+    function switchView(view) {
+        state.currentView = view;
+        document.getElementById('view-game').classList.toggle('hidden', view !== 'game');
+        document.getElementById('view-rest').classList.toggle('hidden', view !== 'rest');
+        if (view === 'game') {
+            state.isGageMoving = true;
+            state.lastFrameTime = performance.now();
+        }
+    }
+
+    function createHitParticles(x, y) {
+        const effectLayer = document.getElementById('effect-layer');
+        for (let i = 0; i < 15; i++) {
+            const p = document.createElement('div');
+            p.className = 'hit-particle';
+            p.style.left = x + 'px';
+            p.style.top = y + 'px';
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 20 + Math.random() * 50;
+            p.animate([
+                { transform: 'translate(0,0) scale(1)', opacity: 1 },
+                { transform: `translate(${Math.cos(angle)*dist}px, ${Math.sin(angle)*dist}px) scale(0)`, opacity: 0 }
+            ], { duration: 500, easing: 'ease-out' });
+            effectLayer.appendChild(p);
+            setTimeout(() => p.remove(), 600);
+        }
+    }
+
+    function gameLoop(currentTime) {
+        if (!state.lastFrameTime) state.lastFrameTime = currentTime;
+        const dt = (currentTime - state.lastFrameTime) / 1000;
+        state.lastFrameTime = currentTime;
+
+        if (state.currentView === 'game' && state.isGageMoving) {
+            state.pointerPos += state.pointerDir * state.fixedSpeed * dt;
+            if (state.pointerPos >= 298) { state.pointerPos = 298; state.pointerDir = -1; }
+            else if (state.pointerPos <= 0) { state.pointerPos = 0; state.pointerDir = 1; }
+            document.getElementById('pointer').style.left = state.pointerPos + 'px';
+        }
+        requestAnimationFrame(gameLoop);
+    }
+
+    function trainBody() {
+        if (state.points >= 30) {
+            state.points -= 30; state.strengthLv++;
+            showFloatingText('鍛錬完了', '#432818');
+            updateUI();
+        } else { showFloatingText('不足', '#d44'); }
+    }
+
+    function showFloatingText(txt, color) {
+        const div = document.createElement('div');
+        div.className = 'floating-text mincho text-xl';
+        div.innerText = txt;
+        div.style.left = '50%';
+        div.style.top = '40%';
+        div.style.color = color;
+        document.getElementById('main-canvas').appendChild(div);
+        setTimeout(() => div.remove(), 1200);
+    }
+
+    function handleShoot() {
+        initAudio();
+        if (!state.isGageMoving) return;
+        playTsurune();
+        state.isGageMoving = false;
+        state.shots++;
+
+        const targetSpot = document.getElementById('target-spot');
+        const targetLeft = parseInt(targetSpot.style.left);
+        const targetWidth = state.currentTargetWidth;
+        const diff = state.pointerPos - targetLeft;
+        const isHit = diff >= 0 && diff <= targetWidth;
+
+        const flyingLayer = document.getElementById('flying-arrow-layer');
+        const arrow = document.createElement('div');
+        arrow.className = 'arrow-real arrow-animating';
+        arrow.innerHTML = `<svg width="10" height="100" viewBox="0 0 10 100"><line x1="5" y1="0" x2="5" y2="100" stroke="#2c1e16" stroke-width="2.5"/><path d="M2,90 L5,100 L8,90" fill="#fff" stroke="#2c1e16" stroke-width="0.5"/></svg>`;
+        flyingLayer.appendChild(arrow);
+
+        setTimeout(() => {
+            arrow.remove();
+            const resultMsg = document.getElementById('result-message');
+            const targetGraphics = document.getElementById('target-graphics');
+
+            if (isHit) {
+                playHitSound();
+                state.hits++;
+                state.kaichuCombo++;
+                state.points += 50 + (state.kaichuCombo * 10);
+                resultMsg.innerText = "的中";
+                resultMsg.className = "text-sm font-bold mincho h-4 text-red-700";
+                targetGraphics.classList.remove('target-impact-anim');
+                void targetGraphics.offsetWidth; 
+                targetGraphics.classList.add('target-impact-anim');
+                const azuchiRect = document.getElementById('azuchi-element').getBoundingClientRect();
+                createHitParticles(azuchiRect.width/2, azuchiRect.height/2);
+                const stuckArrow = document.createElement('div');
+                stuckArrow.className = 'absolute pointer-events-none';
+                stuckArrow.style.left = (50 + ((diff / targetWidth) - 0.5) * 60) + '%';
+                stuckArrow.style.top = (50 + (Math.random() - 0.5) * 20) + '%';
+                stuckArrow.innerHTML = `<div style="width:4px; height:4px; background:#222; border-radius:50%;"></div>`;
+                document.getElementById('stuck-arrows-layer').appendChild(stuckArrow);
+            } else {
+                resultMsg.innerText = "失";
+                resultMsg.className = "text-sm font-bold mincho h-4 text-stone-500";
+                state.kaichuCombo = 0;
+            }
+
+            setTimeout(() => {
+                state.isGageMoving = true;
+                state.lastFrameTime = performance.now();
+                resultMsg.innerText = "";
+                updateUI();
+                targetSpot.style.left = (Math.random() * (300 - state.currentTargetWidth - 20) + 10) + 'px';
+            }, 800);
+        }, 250);
+    }
+
+    const shootBtn = document.getElementById('shoot-btn');
+    const action = (e) => { e.preventDefault(); handleShoot(); };
+    shootBtn.addEventListener('mousedown', action);
+    shootBtn.addEventListener('touchstart', action);
+
+    window.onload = () => { 
+        updateUI(); 
+        requestAnimationFrame(gameLoop); 
+    };
+</script>
+</body>
+</html>
